@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Pebbly" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Pebbly.Translucent" parent="android:Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>
