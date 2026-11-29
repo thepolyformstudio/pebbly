@@ -16,6 +16,7 @@ import com.pebbly.app.domain.habit.AdventureManager
 import com.pebbly.app.domain.habit.EnergyRewardCalculator
 import com.pebbly.app.domain.habit.EvolutionEngine
 import com.pebbly.app.domain.habit.PetStorylineEngine
+import com.pebbly.app.domain.habit.PetTrickEngine
 import com.pebbly.app.domain.habit.SnoozeCheckInDetector
 import com.pebbly.app.domain.routine.CustomRoutineGenerator
 import com.pebbly.app.domain.scheduleparser.ScheduleTextParser
@@ -41,6 +42,7 @@ class AppContainer(context: Context) {
     val evolutionEngine: EvolutionEngine = EvolutionEngine()
     val snoozeDetector: SnoozeCheckInDetector = SnoozeCheckInDetector()
     val petStorylineEngine: PetStorylineEngine = PetStorylineEngine()
+    val petTrickEngine: PetTrickEngine = PetTrickEngine()
     val scoringEngine: FocusScoringEngine = FocusScoringEngine()
     val routineMaterializer: RoutineMaterializer = RoutineMaterializer()
     val customRoutineGenerator: CustomRoutineGenerator = CustomRoutineGenerator()

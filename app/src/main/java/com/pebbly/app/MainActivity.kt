@@ -121,12 +121,16 @@ class MainActivity : ComponentActivity() {
                                     onStopFocusSession = viewModel::stopFocusSession,
                                     onOpenImporter = { showImporter = true },
                                     onOpenRoutineBuilder = { showProfilesSheet = true },
+                                    onGoToNest = { activeTab = PebblyTab.NEST },
                                     onClearBanner = viewModel::clearBanner
                                 )
                                 PebblyTab.JOURNAL -> JournalScreen(uiState = uiState)
                                 PebblyTab.NEST -> NestShopScreen(
                                     uiState = uiState,
-                                    onBuyOrEquip = viewModel::buyOrEquipHabitatItem
+                                    onBuyOrEquip = viewModel::buyOrEquipHabitatItem,
+                                    onPerformTrick = viewModel::performPetTrick,
+                                    onFeedSnack = viewModel::feedPetSnack,
+                                    onGoToTasks = { activeTab = PebblyTab.HOME }
                                 )
                                 PebblyTab.SETTINGS -> SettingsScreen(
                                     uiState = uiState,

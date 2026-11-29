@@ -8,7 +8,6 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +16,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -64,8 +65,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -83,7 +82,6 @@ import com.pebbly.app.core.database.EnergyLevel
 import com.pebbly.app.core.database.TaskCategory
 import com.pebbly.app.core.database.TaskEntity
 import com.pebbly.app.core.designsystem.LocalPebblyColors
-import com.pebbly.app.domain.habit.CompanionActivityState
 import com.pebbly.app.domain.scoring.ScoredTask
 import com.pebbly.app.domain.scoring.TaskFilterMode
 import com.pebbly.app.feature.focusshield.FocusShieldPermissionHelper
@@ -93,7 +91,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
@@ -110,6 +108,7 @@ fun HomeScreen(
     onStopFocusSession: () -> Unit,
     onOpenImporter: () -> Unit,
     onOpenRoutineBuilder: () -> Unit,
+    onGoToNest: () -> Unit,
     onClearBanner: () -> Unit
 ) {
     val colors = LocalPebblyColors.current
@@ -148,72 +147,76 @@ fun HomeScreen(
         }
     }
 
-    val equippedGear = uiState.habitatItems.firstOrNull { it.slot == "GEAR" && it.equipped }?.id
-    val equippedDecor = uiState.habitatItems.filter { it.slot == "DECOR" && it.equipped }.map { it.id }.toSet()
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvas)
     ) {
-        // TOP 40% — Interactive Pet Habitat
-        Box(
+        // Compact Top Status Header (Companion moved to Nest tab for maximum task room)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.40f)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            PetHabitatStage(
-                species = pet.species,
-                petName = pet.name,
-                energyPercent = pet.adventureEnergy,
-                isSleeping = uiState.isTwilightActive,
-                isOnAdventure = pet.adventureEndsAtEpochMillis != null,
-                activityState = uiState.todayChapter?.activityState ?: CompanionActivityState.PATROLLING,
-                activityBadge = uiState.todayChapter?.activityBadge ?: "",
-                isWeatherRainy = uiState.preferences.cachedWeatherIsRainy,
-                temperatureCelsius = uiState.preferences.cachedTempCelsius,
-                equippedGearId = equippedGear,
-                equippedDecorIds = equippedDecor,
-                modifier = Modifier.fillMaxSize()
-            )
-
-            // Circular Energy Meter + Pebbles/Sparks Pill (top overlay)
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.card)
+                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(22.dp))
+                    .clickable { onGoToNest() }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                EnergyMeterPill(
-                    petName = pet.name,
-                    energyPercent = pet.adventureEnergy,
-                    onAdventure = pet.adventureEndsAtEpochMillis != null
+                PetCompanionCanvas(
+                    species = pet.species,
+                    isSleeping = uiState.isTwilightActive,
+                    size = 34.dp
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.card)
-                        .border(1.dp, colors.hairlineBorder, RoundedCornerShape(20.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("🪨 ${pet.pebbles}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.ink)
-                    Text("✨ ${pet.evolutionSparks}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.ink)
+                Column {
+                    Text(
+                        text = pet.name,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.ink,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "${pet.adventureEnergy}% ⚡ • Visit Nest ->",
+                        fontSize = 10.sp,
+                        color = if (pet.adventureEnergy < 20) Color(0xFFD96B43) else colors.mutedText,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
 
-            // Dialogue Bubble / Compassionate Snooze Check-In / Twilight Wind-Down Recap
-            val snoozeTask = uiState.snoozeCandidate
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.card)
+                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("🪨 ${pet.pebbles}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.ink, maxLines = 1, softWrap = false)
+                Text("✨ ${pet.evolutionSparks}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.ink, maxLines = 1, softWrap = false)
+            }
+        }
+
+        // Compact Prompt / Snooze Check-In / Twilight Wind-Down Strip
+        val snoozeTask = uiState.snoozeCandidate
+        if (uiState.isTwilightActive || snoozeTask != null || uiState.statusBanner != null) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.card.copy(alpha = 0.96f))
-                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.card)
+                    .border(1.dp, colors.hairlineBorder, RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 when {
@@ -265,48 +268,19 @@ fun HomeScreen(
                             }
                         }
                     }
-                    else -> {
-                        val chapter = uiState.todayChapter
-                        if (chapter != null) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "${pet.species.emoji} ${chapter.chapterTitle}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = chapter.narrative,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.mutedText,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = uiState.preferences.dailyPromptText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.ink,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
                 }
             }
         }
 
-        // BOTTOM 60% — Dynamic Smart To-Do Workspace
+        // FULL-HEIGHT Dynamic Smart To-Do Workspace
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.60f)
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .weight(1f)
+                .padding(top = 4.dp)
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(colors.canvas)
-                .border(1.dp, colors.hairlineBorder, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .border(1.dp, colors.hairlineBorder, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
         ) {
             // Collapsible Week Strip + Monthly Expand
             PlannerCalendarStrip(
@@ -473,10 +447,10 @@ fun HomeScreen(
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val quickDate = LocalDate.ofEpochDay(quickDateEpochDay)
                     val dateLabel = when (quickDateEpochDay) {
@@ -502,7 +476,7 @@ fun HomeScreen(
                             }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        Text("📅 $dateLabel", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink)
+                        Text("📅 $dateLabel", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink, maxLines = 1, softWrap = false)
                     }
 
                     Row(
@@ -528,7 +502,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val timeText = quickDueMinute?.let { formatMinutes12h(it) } ?: "Set time"
-                        Text("⏰ $timeText", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink)
+                        Text("⏰ $timeText", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink, maxLines = 1, softWrap = false)
                         if (quickDueMinute != null) {
                             Text(
                                 text = "✕",
@@ -548,7 +522,7 @@ fun HomeScreen(
                             .clickable { quickRepeat = quickRepeat.next() }
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        Text("🔁 ${quickRepeat.label}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink)
+                        Text("🔁 ${quickRepeat.label}", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink, maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -653,13 +627,23 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = t.title,
                                     textDecoration = if (t.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
-                                    color = colors.ink
+                                    color = colors.ink,
+                                    fontWeight = FontWeight.Medium
                                 )
-                                Text("${t.effortTier.name} • ${t.category.name}", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
+                                val dStr = LocalDate.ofEpochDay(t.scheduledDateEpochDay).format(DateTimeFormatter.ofPattern("MMM d"))
+                                val tStr = t.dueMinuteOfDay?.let { " • ⏰ ${formatMinutes12h(it)}" } ?: ""
+                                Text(
+                                    text = "📅 $dStr$tStr • ${t.effortTier.name.lowercase().replace('_', ' ')}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.mutedText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             IconButton(onClick = { onDeleteTask(t.id) }) {
                                 Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = colors.mutedText)
@@ -788,38 +772,6 @@ fun HomeScreen(
 }
 
 @Composable
-private fun EnergyMeterPill(
-    petName: String,
-    energyPercent: Int,
-    onAdventure: Boolean
-) {
-    val colors = LocalPebblyColors.current
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(colors.card)
-            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(22.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(34.dp)) {
-            val track = colors.hairlineBorder
-            val arc = if (energyPercent >= 100) colors.sageMint else colors.honeyAmber
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawArc(track, 0f, 360f, false, style = Stroke(width = 6f, cap = StrokeCap.Round))
-                drawArc(arc, -90f, (energyPercent / 100f) * 360f, false, style = Stroke(width = 6f, cap = StrokeCap.Round))
-            }
-            Text("$energyPercent%", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = colors.ink)
-        }
-        Column {
-            Text(petName, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.ink)
-            Text(if (onAdventure) "Adventuring" else "Energy", fontSize = 10.sp, color = colors.mutedText)
-        }
-    }
-}
-
-@Composable
 private fun PlannerCalendarStrip(
     selectedEpochDay: Long,
     scheduledDays: Set<Long>,
@@ -877,13 +829,17 @@ private fun PlannerCalendarStrip(
                     Text(
                         text = date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(3),
                         fontSize = 11.sp,
-                        color = if (active) Color.White else colors.mutedText
+                        color = if (active) Color.White else colors.mutedText,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Text(
                         text = "${date.dayOfMonth}",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (active) Color.White else colors.ink
+                        color = if (active) Color.White else colors.ink,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Box(
                         modifier = Modifier
@@ -934,6 +890,7 @@ private fun PlannerCalendarStrip(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TaskRowCard(
     scoredTask: ScoredTask,
@@ -958,11 +915,12 @@ private fun TaskRowCard(
             .border(1.dp, colors.hairlineBorder, RoundedCornerShape(18.dp))
             .clickable { onToggle() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Box(
             modifier = Modifier
+                .padding(top = 2.dp)
                 .size(28.dp)
                 .clip(CircleShape)
                 .background(if (task.isCompleted) colors.sageMint else Color.Transparent)
@@ -975,14 +933,24 @@ private fun TaskRowCard(
             }
         }
 
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.ink,
-                textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-            )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.ink,
+                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit task", tint = colors.mutedText, modifier = Modifier.size(16.dp))
+                }
+            }
             if (task.notes.isNotBlank()) {
                 Text(
                     text = task.notes,
@@ -992,50 +960,76 @@ private fun TaskRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(tierBadge.second.copy(alpha = 0.22f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text(tierBadge.first, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink)
+                    Text(tierBadge.first, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.ink, maxLines = 1, softWrap = false)
                 }
                 task.dueMinuteOfDay?.let { min ->
-                    Text(
-                        text = "⏰ ${formatMinutes12h(min)}",
-                        fontSize = 11.sp,
-                        color = colors.mutedText
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.cardAlt)
+                            .border(1.dp, colors.hairlineBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "⏰ ${formatMinutes12h(min)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.ink,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 if (task.isOutdoor) {
-                    Text(
-                        text = if (scoredTask.weatherTuckedAside) "🌧️ Rainy outside" else "🌿 Outdoor",
-                        fontSize = 11.sp,
-                        color = colors.skyPeriwinkle
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.skyPeriwinkle.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = if (scoredTask.weatherTuckedAside) "🌧️ Rainy outside" else "🌿 Outdoor",
+                            fontSize = 11.sp,
+                            color = colors.skyPeriwinkle,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                if (!task.isCompleted) {
+                    if (task.requiredEnergy == EnergyLevel.DEEP_FOCUS || task.effortTier == EffortTier.BOSS) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.honeyAmber.copy(alpha = 0.22f))
+                                .clickable { onStartFocus() }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text("🎯 Focus", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.ink, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.cardAlt)
+                            .clickable { onDefer() }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("Later", fontSize = 11.sp, color = colors.mutedText, maxLines = 1, softWrap = false)
+                    }
                 }
             }
-        }
-
-        if (!task.isCompleted) {
-            if (task.requiredEnergy == EnergyLevel.DEEP_FOCUS || task.effortTier == EffortTier.BOSS) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(colors.honeyAmber.copy(alpha = 0.20f))
-                        .clickable { onStartFocus() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text("🎯 Focus", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.ink)
-                }
-            }
-            TextButton(onClick = onDefer) {
-                Text("Later", fontSize = 11.sp, color = colors.mutedText)
-            }
-        }
-        IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Rounded.Edit, contentDescription = "Edit task", tint = colors.mutedText, modifier = Modifier.size(18.dp))
         }
     }
 }

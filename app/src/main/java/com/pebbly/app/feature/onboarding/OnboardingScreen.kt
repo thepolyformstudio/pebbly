@@ -77,7 +77,7 @@ fun OnboardingScreen(
             PetCompanionCanvas(
                 species = selectedSpecies,
                 isSleeping = false,
-                size = 128.dp
+                size = 156.dp
             )
 
             PetSpecies.entries.chunked(4).forEach { rowSpecies ->

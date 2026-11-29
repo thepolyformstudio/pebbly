@@ -27,6 +27,8 @@ import com.pebbly.app.core.database.TaskEntity
 import com.pebbly.app.core.database.TimeSlot
 import com.pebbly.app.domain.habit.DailyStoryChapter
 import com.pebbly.app.domain.habit.EvolutionMilestone
+import com.pebbly.app.domain.habit.PetTrick
+import com.pebbly.app.domain.habit.TrickMotionType
 import com.pebbly.app.domain.routine.GeneratedRoutineBlock
 import com.pebbly.app.domain.routine.GeneratedRoutinePack
 import com.pebbly.app.domain.routine.UserRoutineProfile
@@ -79,6 +81,13 @@ data class RoutineBuilderDraft(
     val capacityNotes: List<String>
 )
 
+data class PetTrickFeedback(
+    val message: String = "",
+    val needsTasksToEnergize: Boolean = false,
+    val motionType: TrickMotionType? = null,
+    val eventNonce: Long = 0L
+)
+
 data class HomeUiState(
     val petState: PetStateEntity = PetStateEntity(),
     val preferences: PebblyPreferences = PebblyPreferences(),
@@ -101,7 +110,9 @@ data class HomeUiState(
     val activeProfileId: String? = null,
     val builderDraft: RoutineBuilderDraft? = null,
     val todayChapter: DailyStoryChapter? = null,
-    val weeklyStoryline: List<DailyStoryChapter> = emptyList()
+    val weeklyStoryline: List<DailyStoryChapter> = emptyList(),
+    val availableTricks: List<PetTrick> = emptyList(),
+    val trickFeedback: PetTrickFeedback? = null
 ) {
     val isTwilightActive: Boolean
         get() {
@@ -127,6 +138,7 @@ class PebblyViewModel(
     private val parsedImportFlow = MutableStateFlow<List<ParsedScheduleItem>>(emptyList())
     private val importLoadingFlow = MutableStateFlow(false)
     private val builderDraftFlow = MutableStateFlow<RoutineBuilderDraft?>(null)
+    private val trickFeedbackFlow = MutableStateFlow(PetTrickFeedback())
     private val profileJsonCodec = Json { ignoreUnknownKeys = true }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -151,7 +163,8 @@ class PebblyViewModel(
         bannerFlow,
         parsedImportFlow,
         importLoadingFlow,
-        builderDraftFlow
+        builderDraftFlow,
+        trickFeedbackFlow
     ) { values ->
         val pet = (values[0] as? PetStateEntity) ?: PetStateEntity()
         val prefs = values[1] as PebblyPreferences
@@ -176,6 +189,7 @@ class PebblyViewModel(
         val parsedImport = values[12] as List<ParsedScheduleItem>
         val importLoading = values[13] as Boolean
         val draft = values[14] as RoutineBuilderDraft?
+        val trickState = values[15] as PetTrickFeedback
 
         val decodedProfiles = decodeProfiles(prefs)
         val activeId = prefs.activeProfileId ?: decodedProfiles.firstOrNull()?.id
@@ -236,7 +250,9 @@ class PebblyViewModel(
             activeProfileId = activeId,
             builderDraft = draft,
             todayChapter = todayStory,
-            weeklyStoryline = weekStory
+            weeklyStoryline = weekStory,
+            availableTricks = container.petTrickEngine.tricksFor(pet.species),
+            trickFeedback = trickState.takeIf { it.message.isNotBlank() }
         )
     }.stateIn(
         scope = viewModelScope,
@@ -677,6 +693,10 @@ class PebblyViewModel(
                 bannerFlow.value = "+${transition.reward.energyDelta}% Energy & +${transition.reward.pebbleDelta} Pebbles!"
             }
 
+            if (transition.updatedTask.isCompleted && finalPet.adventureEnergy >= 20) {
+                trickFeedbackFlow.value = PetTrickFeedback()
+            }
+
             finalPet = container.evolutionEngine.syncUnlockedTraitsCsv(finalPet)
             container.database.taskDao().update(transition.updatedTask)
             container.database.petStateDao().upsert(finalPet)
@@ -732,9 +752,54 @@ class PebblyViewModel(
             container.database.petStateDao().upsert(
                 pet.copy(species = species, name = cleanName)
             )
+            trickFeedbackFlow.value = PetTrickFeedback()
             bannerFlow.value = "${species.emoji} $cleanName joined your habitat!"
             PebblyGlanceWidget.refreshAll(appContext)
         }
+    }
+
+    fun performPetTrick(trickIndex: Int) {
+        viewModelScope.launch {
+            val pet = container.database.petStateDao().getPetStateOnce() ?: PetStateEntity()
+            val result = container.petTrickEngine.performTrick(pet, trickIndex)
+            if (result.performed) {
+                container.database.petStateDao().upsert(result.updatedPet)
+                PebblyGlanceWidget.refreshAll(appContext)
+            }
+            trickFeedbackFlow.value = PetTrickFeedback(
+                message = result.message,
+                needsTasksToEnergize = result.needsTasksToEnergize,
+                motionType = if (result.performed) result.trick.motionType else null,
+                eventNonce = trickFeedbackFlow.value.eventNonce + 1L
+            )
+        }
+    }
+
+    fun feedPetSnack() {
+        viewModelScope.launch {
+            val pet = container.database.petStateDao().getPetStateOnce() ?: PetStateEntity()
+            val result = container.petTrickEngine.feedBerrySnack(pet)
+            if (result.fed) {
+                container.database.petStateDao().upsert(result.updatedPet)
+                container.database.pebbleLedgerDao().insert(
+                    PebbleLedgerEntity(
+                        deltaPebbles = -com.pebbly.app.domain.habit.PetTrickEngine.SNACK_PEBBLE_COST,
+                        reason = "Fed ${pet.name} a Berry Snack"
+                    )
+                )
+                PebblyGlanceWidget.refreshAll(appContext)
+            }
+            trickFeedbackFlow.value = PetTrickFeedback(
+                message = result.message,
+                needsTasksToEnergize = !result.fed && pet.adventureEnergy < 20,
+                motionType = if (result.fed) TrickMotionType.HIGH_LEAP else null,
+                eventNonce = trickFeedbackFlow.value.eventNonce + 1L
+            )
+        }
+    }
+
+    fun clearTrickFeedback() {
+        trickFeedbackFlow.value = PetTrickFeedback()
     }
 
     fun buyOrEquipHabitatItem(item: HabitatItemEntity) {
