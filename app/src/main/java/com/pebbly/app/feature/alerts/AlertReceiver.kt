@@ -43,7 +43,25 @@ class AlertReceiver : BroadcastReceiver() {
             ACTION_PRE_DUE_ALERT -> {
                 if (prefs.respectDnd && isDndActive(context)) return
                 val lead = intent.getIntExtra(EXTRA_LEAD_MIN, prefs.preDueLeadMinutes)
-                postPreDueNotification(context, taskId, taskTitle, lead)
+                postTaskAlertNotification(
+                    context = context,
+                    taskId = taskId,
+                    title = taskTitle,
+                    leadMinutes = lead,
+                    deliveryMode = prefs.deliveryMode,
+                    isDueNow = false
+                )
+            }
+            ACTION_DUE_NOW_ALERT -> {
+                if (prefs.respectDnd && isDndActive(context)) return
+                postTaskAlertNotification(
+                    context = context,
+                    taskId = taskId,
+                    title = taskTitle,
+                    leadMinutes = 0,
+                    deliveryMode = prefs.deliveryMode,
+                    isDueNow = true
+                )
             }
             ACTION_START_BUBBLE -> {
                 if (prefs.respectDnd && isDndActive(context)) return
@@ -52,9 +70,28 @@ class AlertReceiver : BroadcastReceiver() {
                         putExtra(EXTRA_TASK_ID, taskId)
                         putExtra(EXTRA_TASK_TITLE, taskTitle)
                     }
-                    ContextCompat.startForegroundService(context, serviceIntent)
+                    try {
+                        ContextCompat.startForegroundService(context, serviceIntent)
+                    } catch (_: Throwable) {
+                        // Android 14+ may block background FGS without exact-alarm exemption: fall back cleanly to notification.
+                        postTaskAlertNotification(
+                            context = context,
+                            taskId = taskId,
+                            title = taskTitle,
+                            leadMinutes = 1,
+                            deliveryMode = prefs.deliveryMode,
+                            isDueNow = false
+                        )
+                    }
                 } else {
-                    postPreDueNotification(context, taskId, taskTitle, 1)
+                    postTaskAlertNotification(
+                        context = context,
+                        taskId = taskId,
+                        title = taskTitle,
+                        leadMinutes = 1,
+                        deliveryMode = prefs.deliveryMode,
+                        isDueNow = false
+                    )
                 }
             }
             ACTION_COMPLETE_TASK -> {
@@ -84,6 +121,7 @@ class AlertReceiver : BroadcastReceiver() {
                             )
                         )
                     }
+                    container.alarmScheduler.cancelTaskAlerts(task.id)
                     PebblyGlanceWidget.refreshAll(context)
                 }
                 context.getSystemService(NotificationManager::class.java)?.cancel(taskId.toInt())
@@ -104,15 +142,20 @@ class AlertReceiver : BroadcastReceiver() {
                 context.getSystemService(NotificationManager::class.java)?.cancel(taskId.toInt())
             }
             Intent.ACTION_BOOT_COMPLETED -> {
-                val todayTasks = container.database.taskDao().getTasksForDayOnce(LocalDate.now().toEpochDay())
-                todayTasks.forEach { task ->
-                    container.alarmScheduler.scheduleTaskAlerts(
-                        task,
-                        prefs.preDueAlertEnabled,
-                        prefs.preDueLeadMinutes,
-                        prefs.floatingBubbleEnabled
-                    )
+                val today = LocalDate.now()
+                val routines = container.database.routineDao().getActiveRoutinesOnce()
+                val existingToday = container.database.taskDao().getTasksForDayOnce(today.toEpochDay())
+                val materialized = container.routineMaterializer.materializeForDate(routines, existingToday, today)
+                if (materialized.isNotEmpty()) {
+                    container.database.taskDao().insertAll(materialized)
                 }
+                val upcoming = container.database.taskDao().getUpcomingAlertableTasksOnce(today.toEpochDay())
+                container.alarmScheduler.scheduleUpcomingTasks(
+                    upcoming,
+                    prefs.preDueAlertEnabled,
+                    prefs.preDueLeadMinutes,
+                    prefs.floatingBubbleEnabled
+                )
             }
         }
     }
@@ -124,6 +167,7 @@ class AlertReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_PRE_DUE_ALERT = "com.pebbly.app.ACTION_PRE_DUE_ALERT"
+        const val ACTION_DUE_NOW_ALERT = "com.pebbly.app.ACTION_DUE_NOW_ALERT"
         const val ACTION_START_BUBBLE = "com.pebbly.app.ACTION_START_BUBBLE"
         const val ACTION_COMPLETE_TASK = "com.pebbly.app.ACTION_COMPLETE_TASK"
         const val ACTION_SNOOZE_TASK = "com.pebbly.app.ACTION_SNOOZE_TASK"
@@ -132,6 +176,19 @@ class AlertReceiver : BroadcastReceiver() {
         const val EXTRA_LEAD_MIN = "extra_lead_min"
 
         fun postPreDueNotification(context: Context, taskId: Long, title: String, leadMinutes: Int) {
+            postTaskAlertNotification(context, taskId, title, leadMinutes, "SOUND_VIBRATE", isDueNow = false)
+        }
+
+        fun postTaskAlertNotification(
+            context: Context,
+            taskId: Long,
+            title: String,
+            leadMinutes: Int,
+            deliveryMode: String = "SOUND_VIBRATE",
+            isDueNow: Boolean = false
+        ) {
+            if (!AlertPermissionHelper.hasNotificationPermission(context)) return
+
             val openAppIntent = PendingIntent.getActivity(
                 context,
                 taskId.toInt(),
@@ -159,21 +216,35 @@ class AlertReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val notification = NotificationCompat.Builder(context, PebblyApplication.CHANNEL_ALERTS)
+            val contentTitle = if (isDueNow) "⏰ Time for: $title" else "$title starts in $leadMinutes min"
+            val contentText = if (isDueNow) {
+                "Tap Complete to energise your companion!"
+            } else {
+                "Your companion is cheering you on gently."
+            }
+
+            val builder = NotificationCompat.Builder(context, PebblyApplication.CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_pebbly_paw)
-                .setContentTitle("$title starts in $leadMinutes min")
-                .setContentText("Your companion is cheering you on gently.")
+                .setContentTitle(contentTitle)
+                .setContentText(contentText)
                 .setContentIntent(openAppIntent)
                 .setAutoCancel(true)
+                .setCategory(if (isDueNow) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .addAction(0, "Complete (Feed Pet)", completeIntent)
                 .addAction(0, "Snooze 10m", snoozeIntent)
-                .build()
 
-            context.getSystemService(NotificationManager::class.java)?.notify(taskId.toInt(), notification)
+            when (deliveryMode) {
+                "SILENT" -> builder.setSilent(true)
+                "VIBRATE_ONLY" -> builder.setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+                else -> builder.setDefaults(NotificationCompat.DEFAULT_ALL)
+            }
+
+            context.getSystemService(NotificationManager::class.java)?.notify(taskId.toInt(), builder.build())
         }
 
         fun postAdventureReturnNotification(context: Context, petName: String, postcardTitle: String) {
+            if (!AlertPermissionHelper.hasNotificationPermission(context)) return
             val openAppIntent = PendingIntent.getActivity(
                 context,
                 9910,

@@ -1,13 +1,16 @@
 package com.pebbly.app.feature.home
 
-import android.app.Activity
+import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.Intent
-import android.speech.RecognizerIntent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pebbly.app.feature.alerts.AlertPermissionHelper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +86,7 @@ import com.pebbly.app.core.database.EnergyLevel
 import com.pebbly.app.core.database.TaskCategory
 import com.pebbly.app.core.database.TaskEntity
 import com.pebbly.app.core.designsystem.LocalPebblyColors
+import com.pebbly.app.domain.scheduleparser.RamblerParsedTask
 import com.pebbly.app.domain.scoring.ScoredTask
 import com.pebbly.app.domain.scoring.TaskFilterMode
 import com.pebbly.app.feature.focusshield.FocusShieldPermissionHelper
@@ -99,6 +104,7 @@ fun HomeScreen(
     onSelectFilter: (TaskFilterMode) -> Unit,
     onToggleTask: (TaskEntity) -> Unit,
     onAddTask: (String, EffortTier, TaskCategory, Long, Int?, Boolean, RepeatPattern, String) -> Unit,
+    onAddRamblerTasks: (List<RamblerParsedTask>, Long) -> Unit,
     onUpdateTask: (TaskEntity) -> Unit,
     onDeleteTask: (Long) -> Unit,
     onDeferTask: (TaskEntity) -> Unit,
@@ -123,10 +129,34 @@ fun HomeScreen(
     var quickRepeat by remember { mutableStateOf(RepeatPattern.ONCE) }
     var calendarExpanded by remember { mutableStateOf(false) }
     var showBacklogSheet by remember { mutableStateOf(false) }
+    var showRamblerSheet by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var splittingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var focusDialogTask by remember { mutableStateOf<TaskEntity?>(null) }
     var nowTickerMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var notifAllowed by remember { mutableStateOf(AlertPermissionHelper.hasNotificationPermission(context)) }
+    var exactAlarmAllowed by remember { mutableStateOf(AlertPermissionHelper.canScheduleExactAlarms(context)) }
+    var hidePermissionBanner by remember { mutableStateOf(false) }
+
+    val homeNotifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifAllowed = granted
+        if (!granted) AlertPermissionHelper.openAppNotificationSettings(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifAllowed = AlertPermissionHelper.hasNotificationPermission(context)
+                exactAlarmAllowed = AlertPermissionHelper.canScheduleExactAlarms(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val focusEndsAt = uiState.preferences.activeFocusEndsAtMillis
     val hasActiveFocus = focusEndsAt != null && focusEndsAt > nowTickerMillis
@@ -136,15 +166,6 @@ fun HomeScreen(
             delay(1_000L)
         }
         nowTickerMillis = System.currentTimeMillis()
-    }
-
-    val voiceLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-            if (!spoken.isNullOrBlank()) quickTitle = spoken
-        }
     }
 
     Column(
@@ -204,6 +225,46 @@ fun HomeScreen(
             ) {
                 Text("🪨 ${pet.pebbles}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.ink, maxLines = 1, softWrap = false)
                 Text("✨ ${pet.evolutionSparks}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.ink, maxLines = 1, softWrap = false)
+            }
+        }
+
+        // Alert Permission Strip when Notifications or Exact Alarms are disabled
+        val missingAlertPerms = (!notifAllowed || !exactAlarmAllowed) && !hidePermissionBanner
+        if (missingAlertPerms) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFFFFEFE6))
+                    .border(1.dp, Color(0xFFE07A5F), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = if (!notifAllowed) "🔔 Enable notifications for routine alerts" else "⏰ Allow Exact Alarms for on-time tasks",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFF7A2E1D),
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (!notifAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            homeNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else if (!notifAllowed) {
+                            AlertPermissionHelper.openAppNotificationSettings(context)
+                        } else {
+                            AlertPermissionHelper.openExactAlarmSettings(context)
+                        }
+                    }
+                ) {
+                    Text("Allow", fontSize = 11.sp, color = Color(0xFF9E3B24))
+                }
+                IconButton(onClick = { hidePermissionBanner = true }, modifier = Modifier.size(22.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = Color(0xFF7A2E1D), modifier = Modifier.size(14.dp))
+                }
             }
         }
 
@@ -566,15 +627,10 @@ fun HomeScreen(
                     }
 
                     IconButton(
-                        onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            }
-                            runCatching { voiceLauncher.launch(intent) }
-                        },
+                        onClick = { showRamblerSheet = true },
                         modifier = Modifier.size(44.dp)
                     ) {
-                        Icon(Icons.Rounded.Mic, contentDescription = "Voice input", tint = colors.mutedText)
+                        Icon(Icons.Rounded.Mic, contentDescription = "Open Voice Rambler", tint = colors.honeyAmber)
                     }
 
                     Button(
@@ -767,6 +823,22 @@ fun HomeScreen(
                     Text("Cancel", color = colors.ink)
                 }
             }
+        )
+    }
+
+    if (showRamblerSheet) {
+        VoiceRamblerSheet(
+            initialText = quickTitle,
+            onInsertSingleText = { text ->
+                quickTitle = text
+                showRamblerSheet = false
+            },
+            onAddSplitTasks = { splitTasks ->
+                onAddRamblerTasks(splitTasks, quickDateEpochDay)
+                quickTitle = ""
+                showRamblerSheet = false
+            },
+            onDismiss = { showRamblerSheet = false }
         )
     }
 }

@@ -1,8 +1,10 @@
 package com.pebbly.app.feature.settings
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,11 +30,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +52,8 @@ import com.pebbly.app.core.database.PetSpecies
 import com.pebbly.app.core.designsystem.LocalPebblyColors
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
+import com.pebbly.app.feature.alerts.AlertPermissionHelper
+import com.pebbly.app.feature.alerts.AlertReceiver
 import com.pebbly.app.feature.focusshield.FocusCatalog
 import com.pebbly.app.feature.focusshield.FocusShieldPermissionHelper
 import com.pebbly.app.feature.updates.ApkInstallLaunchResult
@@ -87,7 +95,27 @@ fun SettingsScreen(
     var updateStatusText by remember { mutableStateOf<String?>(null) }
     var updateIsError by remember { mutableStateOf(false) }
     var showClearRoutineConfirm by remember { mutableStateOf(false) }
-    val overlayGranted = Settings.canDrawOverlays(context)
+    var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var notifGranted by remember { mutableStateOf(AlertPermissionHelper.hasNotificationPermission(context)) }
+    var exactAlarmGranted by remember { mutableStateOf(AlertPermissionHelper.canScheduleExactAlarms(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                overlayGranted = Settings.canDrawOverlays(context)
+                notifGranted = AlertPermissionHelper.hasNotificationPermission(context)
+                exactAlarmGranted = AlertPermissionHelper.canScheduleExactAlarms(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifGranted = granted
+        if (!granted) AlertPermissionHelper.openAppNotificationSettings(context)
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -245,6 +273,36 @@ fun SettingsScreen(
         // Alert Settings
         item {
             SettingsCard(title = "Alert Settings") {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (notifGranted) "Notifications: Allowed ✓" else "Notifications: Blocked (Required for alerts)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (notifGranted) colors.sageMint else Color(0xFFD14B4B),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifGranted) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            AlertPermissionHelper.openAppNotificationSettings(context)
+                        }
+                    }) {
+                        Text(if (notifGranted) "Manage" else "Allow")
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (exactAlarmGranted) "Exact Alarms: Allowed ✓" else "Exact Alarms: Needed for on-time reminders",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (exactAlarmGranted) colors.sageMint else Color(0xFFD14B4B),
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = { AlertPermissionHelper.openExactAlarmSettings(context) }) {
+                            Text(if (exactAlarmGranted) "Manage" else "Allow")
+                        }
+                    }
+                }
                 SettingToggleRow("Pre-Due Task Alerts", prefs.preDueAlertEnabled) {
                     onUpdateAlerts(it, prefs.preDueLeadMinutes, prefs.floatingBubbleEnabled, prefs.adventureAlertEnabled, prefs.respectDnd, prefs.deliveryMode)
                 }
@@ -256,6 +314,22 @@ fun SettingsScreen(
                                 onUpdateAlerts(prefs.preDueAlertEnabled, min, prefs.floatingBubbleEnabled, prefs.adventureAlertEnabled, prefs.respectDnd, prefs.deliveryMode)
                             },
                             label = { Text("${min}m") }
+                        )
+                    }
+                }
+                Text("Alert Delivery Style:", style = MaterialTheme.typography.labelMedium, color = colors.ink)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "SOUND_VIBRATE" to "Sound",
+                        "VIBRATE_ONLY" to "Vibrate",
+                        "SILENT" to "Silent"
+                    ).forEach { (mode, label) ->
+                        FilterChip(
+                            selected = prefs.deliveryMode == mode,
+                            onClick = {
+                                onUpdateAlerts(prefs.preDueAlertEnabled, prefs.preDueLeadMinutes, prefs.floatingBubbleEnabled, prefs.adventureAlertEnabled, prefs.respectDnd, mode)
+                            },
+                            label = { Text(label) }
                         )
                     }
                 }
@@ -283,6 +357,27 @@ fun SettingsScreen(
                 }
                 SettingToggleRow("Respect Do Not Disturb (DND)", prefs.respectDnd) {
                     onUpdateAlerts(prefs.preDueAlertEnabled, prefs.preDueLeadMinutes, prefs.floatingBubbleEnabled, prefs.adventureAlertEnabled, it, prefs.deliveryMode)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!AlertPermissionHelper.hasNotificationPermission(context) &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            AlertReceiver.postTaskAlertNotification(
+                                context = context,
+                                taskId = 9999L,
+                                title = "Pebbly Test Reminder",
+                                leadMinutes = 0,
+                                deliveryMode = prefs.deliveryMode,
+                                isDueNow = true
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Send Test Alert Now")
                 }
             }
         }

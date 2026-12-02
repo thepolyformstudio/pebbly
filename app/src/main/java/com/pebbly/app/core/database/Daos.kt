@@ -18,6 +18,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE scheduledDateEpochDay = :epochDay")
     suspend fun getTasksForDayOnce(epochDay: Long): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE isCompleted = 0 AND dueMinuteOfDay IS NOT NULL AND scheduledDateEpochDay >= :fromEpochDay")
+    suspend fun getUpcomingAlertableTasksOnce(fromEpochDay: Long): List<TaskEntity>
+
     @Query("SELECT * FROM tasks")
     suspend fun getAllTasksOnce(): List<TaskEntity>
 

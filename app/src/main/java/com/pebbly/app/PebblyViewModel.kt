@@ -34,6 +34,7 @@ import com.pebbly.app.domain.routine.GeneratedRoutinePack
 import com.pebbly.app.domain.routine.UserRoutineProfile
 import com.pebbly.app.domain.scheduleparser.OcrTextElement
 import com.pebbly.app.domain.scheduleparser.ParsedScheduleItem
+import com.pebbly.app.domain.scheduleparser.RamblerParsedTask
 import com.pebbly.app.domain.scoring.ScoredTask
 import com.pebbly.app.domain.scoring.TaskFilterMode
 import com.pebbly.app.feature.focusshield.FocusShieldService
@@ -282,7 +283,7 @@ class PebblyViewModel(
                 container.database.petStateDao().upsert(updated)
             }
 
-            // Materialize recurring routines for today
+            // Materialize recurring routines for today & sync alarms for all upcoming tasks/routines
             val routines = container.database.routineDao().getActiveRoutinesOnce()
             val existing = container.database.taskDao().getTasksForDayOnce(today.toEpochDay())
             val materialized = container.routineMaterializer.materializeForDate(routines, existing, today)
@@ -292,6 +293,7 @@ class PebblyViewModel(
 
             // Sync weather & prompt if stale
             val prefs = container.preferences.preferences.first()
+            syncUpcomingTaskAlarms(prefs, today.toEpochDay())
             val threeHoursAgo = System.currentTimeMillis() - 3 * 60 * 60 * 1000L
             if (prefs.lastWeatherSyncMillis < threeHoursAgo) {
                 container.weatherClient.fetchCurrentWeather(prefs.weatherLat, prefs.weatherLon)
@@ -430,10 +432,41 @@ class PebblyViewModel(
                     val generated = container.routineMaterializer.materializeForDate(activeRoutines, existing, futureDate)
                     if (generated.isNotEmpty()) container.database.taskDao().insertAll(generated)
                 }
+                syncUpcomingTaskAlarms(prefs)
             }
             if (scheduledDateEpochDay != selectedDayFlow.value) {
                 selectedDayFlow.value = scheduledDateEpochDay
             }
+            PebblyGlanceWidget.refreshAll(appContext)
+        }
+    }
+
+    fun addRamblerTasks(ramblerTasks: List<RamblerParsedTask>, scheduledDateEpochDay: Long) {
+        if (ramblerTasks.isEmpty()) return
+        viewModelScope.launch {
+            val prefs = container.preferences.preferences.first()
+            val entities = ramblerTasks.map { item ->
+                val requiredEnergy = when (item.effortTier) {
+                    EffortTier.QUICK_WIN -> EnergyLevel.LOW
+                    EffortTier.STANDARD -> EnergyLevel.MEDIUM
+                    EffortTier.BOSS -> EnergyLevel.DEEP_FOCUS
+                }
+                TaskEntity(
+                    title = item.title,
+                    effortTier = item.effortTier,
+                    category = TaskCategory.WORK_STUDY,
+                    requiredEnergy = requiredEnergy,
+                    timeSlot = item.timeSlot,
+                    scheduledDateEpochDay = scheduledDateEpochDay,
+                    dueMinuteOfDay = item.dueMinuteOfDay
+                )
+            }
+            container.database.taskDao().insertAll(entities)
+            syncUpcomingTaskAlarms(prefs)
+            if (scheduledDateEpochDay != selectedDayFlow.value) {
+                selectedDayFlow.value = scheduledDateEpochDay
+            }
+            bannerFlow.value = "Added ${entities.size} task${if (entities.size == 1) "" else "s"} from Voice Rambler!"
             PebblyGlanceWidget.refreshAll(appContext)
         }
     }
@@ -633,6 +666,8 @@ class PebblyViewModel(
                 container.database.taskDao().insertAll(generated)
             }
         }
+        val prefs = container.preferences.preferences.first()
+        syncUpcomingTaskAlarms(prefs, today.toEpochDay())
     }
 
     private fun decodeProfiles(prefs: PebblyPreferences): List<UserRoutineProfile> {
@@ -710,12 +745,19 @@ class PebblyViewModel(
                     )
                 )
             }
+            val prefsNow = container.preferences.preferences.first()
             if (transition.updatedTask.isCompleted) {
                 container.alarmScheduler.cancelTaskAlerts(task.id)
-                val prefsNow = container.preferences.preferences.first()
                 if (prefsNow.activeFocusTaskId == task.id) {
                     FocusShieldService.stopSession(appContext)
                 }
+            } else {
+                container.alarmScheduler.scheduleTaskAlerts(
+                    transition.updatedTask,
+                    prefsNow.preDueAlertEnabled,
+                    prefsNow.preDueLeadMinutes,
+                    prefsNow.floatingBubbleEnabled
+                )
             }
             PebblyGlanceWidget.refreshAll(appContext)
         }
@@ -723,12 +765,18 @@ class PebblyViewModel(
 
     fun deferTaskPenaltyFree(task: TaskEntity) {
         viewModelScope.launch {
-            container.database.taskDao().update(
-                task.copy(
-                    scheduledDateEpochDay = task.scheduledDateEpochDay + 1,
-                    deferredDaysCount = task.deferredDaysCount + 1,
-                    snoozePromptDismissed = true
-                )
+            val prefs = container.preferences.preferences.first()
+            val deferred = task.copy(
+                scheduledDateEpochDay = task.scheduledDateEpochDay + 1,
+                deferredDaysCount = task.deferredDaysCount + 1,
+                snoozePromptDismissed = true
+            )
+            container.database.taskDao().update(deferred)
+            container.alarmScheduler.scheduleTaskAlerts(
+                deferred,
+                prefs.preDueAlertEnabled,
+                prefs.preDueLeadMinutes,
+                prefs.floatingBubbleEnabled
             )
             bannerFlow.value = "Moved gently to tomorrow — zero penalty."
             PebblyGlanceWidget.refreshAll(appContext)
@@ -902,6 +950,8 @@ class PebblyViewModel(
                 bannerFlow.value = "Imported ${tasks.size} tasks for ${selectedDay.dayOfWeek.name.lowercase().replaceFirstChar { c -> c.uppercase() }}!"
             }
             parsedImportFlow.value = emptyList()
+            val prefs = container.preferences.preferences.first()
+            syncUpcomingTaskAlarms(prefs)
             PebblyGlanceWidget.refreshAll(appContext)
         }
     }
@@ -918,7 +968,22 @@ class PebblyViewModel(
             container.preferences.updateAlertSettings(
                 preDueEnabled, leadMinutes, bubbleEnabled, adventureEnabled, respectDnd, deliveryMode
             )
+            val updatedPrefs = container.preferences.preferences.first()
+            syncUpcomingTaskAlarms(updatedPrefs)
         }
+    }
+
+    private suspend fun syncUpcomingTaskAlarms(
+        prefs: PebblyPreferences,
+        fromEpochDay: Long = LocalDate.now().toEpochDay()
+    ) {
+        val upcoming = container.database.taskDao().getUpcomingAlertableTasksOnce(fromEpochDay)
+        container.alarmScheduler.scheduleUpcomingTasks(
+            tasks = upcoming,
+            preDueEnabled = prefs.preDueAlertEnabled,
+            leadMinutes = prefs.preDueLeadMinutes,
+            bubbleEnabled = prefs.floatingBubbleEnabled
+        )
     }
 
     fun updateBedtime(hour: Int, minute: Int, forceTwilight: Boolean) {

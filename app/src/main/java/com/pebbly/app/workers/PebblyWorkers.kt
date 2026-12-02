@@ -62,6 +62,14 @@ class RoutineMaterializeWorker(
             container.database.taskDao().insertAll(generated)
             PebblyGlanceWidget.refreshAll(applicationContext)
         }
+        val prefs = container.preferences.preferences.first()
+        val upcoming = container.database.taskDao().getUpcomingAlertableTasksOnce(epochDay)
+        container.alarmScheduler.scheduleUpcomingTasks(
+            upcoming,
+            prefs.preDueAlertEnabled,
+            prefs.preDueLeadMinutes,
+            prefs.floatingBubbleEnabled
+        )
         return Result.success()
     }
 }

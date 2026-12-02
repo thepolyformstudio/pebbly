@@ -1,12 +1,17 @@
 package com.pebbly.app
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.pebbly.app.feature.alerts.AlertPermissionHelper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -67,6 +72,19 @@ class MainActivity : ComponentActivity() {
             var showRoutineBuilder by remember { mutableStateOf(false) }
             var editingProfile by remember { mutableStateOf<UserRoutineProfile?>(null) }
 
+            val notifPermLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { /* User choice respected */ }
+
+            LaunchedEffect(uiState.preferences.onboardingCompleted) {
+                if (uiState.preferences.onboardingCompleted &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !AlertPermissionHelper.hasNotificationPermission(this@MainActivity)
+                ) {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+
             LaunchedEffect(sharedScheduleUri) {
                 if (sharedScheduleUri != null) {
                     val mime = contentResolver.getType(sharedScheduleUri).orEmpty()
@@ -112,6 +130,7 @@ class MainActivity : ComponentActivity() {
                                     onSelectFilter = viewModel::selectFilter,
                                     onToggleTask = viewModel::toggleTaskCompletion,
                                     onAddTask = viewModel::addTask,
+                                    onAddRamblerTasks = viewModel::addRamblerTasks,
                                     onUpdateTask = viewModel::updateTask,
                                     onDeleteTask = viewModel::deleteTask,
                                     onDeferTask = viewModel::deferTaskPenaltyFree,
