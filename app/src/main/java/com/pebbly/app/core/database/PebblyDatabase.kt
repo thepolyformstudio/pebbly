@@ -45,9 +45,10 @@ class PebblyConverters {
         PetStateEntity::class,
         HabitatItemEntity::class,
         PostcardEntity::class,
-        PebbleLedgerEntity::class
+        PebbleLedgerEntity::class,
+        DiaryEntryEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(PebblyConverters::class)
@@ -58,6 +59,7 @@ abstract class PebblyDatabase : RoomDatabase() {
     abstract fun habitatItemDao(): HabitatItemDao
     abstract fun postcardDao(): PostcardDao
     abstract fun pebbleLedgerDao(): PebbleLedgerDao
+    abstract fun diaryDao(): DiaryDao
 
     companion object {
         @Volatile
@@ -95,13 +97,29 @@ abstract class PebblyDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `diary_entries` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `entryDateEpochDay` INTEGER NOT NULL,
+                        `tag` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): PebblyDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     PebblyDatabase::class.java,
                     "pebbly.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { db ->
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { db ->
                     INSTANCE = db
                     CoroutineScope(Dispatchers.IO).launch {
                         seedDefaultsIfNeeded(db)

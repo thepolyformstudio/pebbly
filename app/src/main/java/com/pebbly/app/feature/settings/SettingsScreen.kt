@@ -46,8 +46,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pebbly.app.BuildConfig
 import com.pebbly.app.HomeUiState
+import com.pebbly.app.core.database.AppExperienceMode
 import com.pebbly.app.core.database.PetSpecies
 import com.pebbly.app.core.designsystem.LocalPebblyColors
 import androidx.compose.foundation.clickable
@@ -66,6 +68,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     uiState: HomeUiState,
     billingStatus: String,
+    onSetExperienceMode: (AppExperienceMode) -> Unit,
+    onSetProDarkTheme: (Boolean) -> Unit,
     onSwitchCompanion: (PetSpecies, String) -> Unit,
     onOpenProfiles: () -> Unit,
     onClearRoutine: () -> Unit,
@@ -133,75 +137,128 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Settings & Pro", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
+            Text(
+                text = if (prefs.experienceMode == AppExperienceMode.PROFESSIONAL) "Workspace Settings" else "Settings & Pro",
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.ink
+            )
         }
 
-        // Companion Switcher (7 Pets)
+        // Dual UI Mode & Concept G Light/Dark Toggle
         item {
-            SettingsCard(title = "Companion (${uiState.petState.species.emoji} ${uiState.petState.name})") {
+            val isProMode = prefs.experienceMode == AppExperienceMode.PROFESSIONAL
+            SettingsCard(title = "Interface Mode & Appearance") {
                 Text(
-                    text = "Switch between your 7 animated companions anytime—pebbles, postcards & routine progress stay intact.",
+                    text = "Switch between the Companion UI and Strict Professional UI anytime—your tasks, routines & diary stay intact.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.mutedText
                 )
-                PetSpecies.entries.chunked(4).forEach { rowSpecies ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { onSetExperienceMode(AppExperienceMode.COMPANION) },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (!isProMode) colors.honeyAmber else colors.cardAlt
+                        )
                     ) {
-                        rowSpecies.forEach { species ->
-                            val isSelected = selectedSpecies == species
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isSelected) colors.honeyAmber.copy(alpha = 0.22f) else colors.cardAlt)
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) colors.honeyAmber else colors.hairlineBorder,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable {
-                                        selectedSpecies = species
-                                        if (companionNameInput.isBlank() ||
-                                            PetSpecies.entries.any { it.defaultName == companionNameInput }
-                                        ) {
-                                            companionNameInput = species.defaultName
-                                        }
-                                    }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "${species.emoji} ${species.displayName}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.ink,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        repeat(4 - rowSpecies.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        Text(
+                            text = if (!isProMode) "Companion UI ✓" else "Companion UI",
+                            color = if (!isProMode) Color.White else colors.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Button(
+                        onClick = { onSetExperienceMode(AppExperienceMode.PROFESSIONAL) },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isProMode) colors.honeyAmber else colors.cardAlt
+                        )
+                    ) {
+                        Text(
+                            text = if (isProMode) "Strict Pro UI ✓" else "Strict Pro UI",
+                            color = if (isProMode) Color.White else colors.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = companionNameInput,
-                        onValueChange = { companionNameInput = it },
-                        label = { Text("Companion Name") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                if (isProMode) {
+                    SettingToggleRow("Dark Theme (Carbon Dark / Alabaster Light)", prefs.proDarkTheme) {
+                        onSetProDarkTheme(it)
+                    }
+                }
+            }
+        }
+
+        // Companion Switcher (7 Pets) — Companion UI only
+        if (prefs.experienceMode == AppExperienceMode.COMPANION) {
+            item {
+                SettingsCard(title = "Companion (${uiState.petState.species.emoji} ${uiState.petState.name})") {
+                    Text(
+                        text = "Switch between your 7 animated companions anytime—pebbles, postcards & routine progress stay intact.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText
                     )
-                    Button(
-                        onClick = { onSwitchCompanion(selectedSpecies, companionNameInput) },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.honeyAmber)
+                    PetSpecies.entries.chunked(4).forEach { rowSpecies ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            rowSpecies.forEach { species ->
+                                val isSelected = selectedSpecies == species
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isSelected) colors.honeyAmber.copy(alpha = 0.22f) else colors.cardAlt)
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) colors.honeyAmber else colors.hairlineBorder,
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            selectedSpecies = species
+                                            if (companionNameInput.isBlank() ||
+                                                PetSpecies.entries.any { it.defaultName == companionNameInput }
+                                            ) {
+                                                companionNameInput = species.defaultName
+                                            }
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "${species.emoji} ${species.displayName}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.ink,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            repeat(4 - rowSpecies.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Save", color = Color.White)
+                        OutlinedTextField(
+                            value = companionNameInput,
+                            onValueChange = { companionNameInput = it },
+                            label = { Text("Companion Name") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { onSwitchCompanion(selectedSpecies, companionNameInput) },
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.honeyAmber)
+                        ) {
+                            Text("Save", color = Color.White)
+                        }
                     }
                 }
             }
@@ -352,8 +409,10 @@ fun SettingsScreen(
                         Text("Manage")
                     }
                 }
-                SettingToggleRow("2-Hour Adventure Return Alerts", prefs.adventureAlertEnabled) {
-                    onUpdateAlerts(prefs.preDueAlertEnabled, prefs.preDueLeadMinutes, prefs.floatingBubbleEnabled, it, prefs.respectDnd, prefs.deliveryMode)
+                if (prefs.experienceMode == AppExperienceMode.COMPANION) {
+                    SettingToggleRow("2-Hour Adventure Return Alerts", prefs.adventureAlertEnabled) {
+                        onUpdateAlerts(prefs.preDueAlertEnabled, prefs.preDueLeadMinutes, prefs.floatingBubbleEnabled, it, prefs.respectDnd, prefs.deliveryMode)
+                    }
                 }
                 SettingToggleRow("Respect Do Not Disturb (DND)", prefs.respectDnd) {
                     onUpdateAlerts(prefs.preDueAlertEnabled, prefs.preDueLeadMinutes, prefs.floatingBubbleEnabled, prefs.adventureAlertEnabled, it, prefs.deliveryMode)
@@ -382,25 +441,27 @@ fun SettingsScreen(
             }
         }
 
-        // Twilight Wind-Down & Weather
-        item {
-            SettingsCard(title = "Twilight Wind-Down & Weather") {
-                SettingToggleRow("Preview Twilight Wind-Down Palette", prefs.forceTwilightMode) {
-                    onUpdateBedtime(prefs.bedtimeHour, prefs.bedtimeMinute, it)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = cityInput,
-                        onValueChange = { cityInput = it },
-                        label = { Text("Open-Meteo City") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = { onUpdateWeatherCity(cityInput) },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.skyPeriwinkle)
-                    ) {
-                        Text("Sync", color = Color.White)
+        // Twilight Wind-Down & Weather (Companion UI only)
+        if (prefs.experienceMode == AppExperienceMode.COMPANION) {
+            item {
+                SettingsCard(title = "Twilight Wind-Down & Weather") {
+                    SettingToggleRow("Preview Twilight Wind-Down Palette", prefs.forceTwilightMode) {
+                        onUpdateBedtime(prefs.bedtimeHour, prefs.bedtimeMinute, it)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = cityInput,
+                            onValueChange = { cityInput = it },
+                            label = { Text("Open-Meteo City") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { onUpdateWeatherCity(cityInput) },
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.skyPeriwinkle)
+                        ) {
+                            Text("Sync", color = Color.White)
+                        }
                     }
                 }
             }
@@ -575,8 +636,11 @@ fun SettingsScreen(
         item {
             SettingsCard(title = "Pebbly Pro (100% Core Free Forever)") {
                 Text(
-                    text = if (prefs.isProUnlocked) "Pebbly Pro is active! Thank you for supporting Pebbly."
-                    else "Unlock extra pet species, multi-pet habitats, deep-work focus timers & seasonal room themes.",
+                    text = when {
+                        prefs.isProUnlocked -> "Pebbly Pro is active! Thank you for supporting Pebbly."
+                        prefs.experienceMode == AppExperienceMode.PROFESSIONAL -> "Unlock advanced productivity analytics, focus timers & workspace themes."
+                        else -> "Unlock extra pet species, multi-pet habitats, deep-work focus timers & seasonal room themes."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.mutedText
                 )

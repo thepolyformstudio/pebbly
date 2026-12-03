@@ -136,6 +136,11 @@ data class PostcardEntity(
     val discoveredAtEpochMillis: Long = System.currentTimeMillis()
 )
 
+enum class AppExperienceMode {
+    COMPANION,
+    PROFESSIONAL
+}
+
 @Serializable
 @Entity(tableName = "pebble_ledger")
 data class PebbleLedgerEntity(
@@ -144,4 +149,14 @@ data class PebbleLedgerEntity(
     val deltaSparks: Int = 0,
     val reason: String,
     val createdAtEpochMillis: Long = System.currentTimeMillis()
+)
+
+@Serializable
+@Entity(tableName = "diary_entries")
+data class DiaryEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val entryDateEpochDay: Long,
+    val tag: String = "Deep Work",
+    val content: String,
+    val updatedAtEpochMillis: Long = System.currentTimeMillis()
 )

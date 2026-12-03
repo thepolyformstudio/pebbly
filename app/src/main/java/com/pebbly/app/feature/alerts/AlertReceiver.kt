@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import com.pebbly.app.MainActivity
 import com.pebbly.app.PebblyApplication
 import com.pebbly.app.R
+import com.pebbly.app.core.database.AppExperienceMode
 import com.pebbly.app.core.database.PebbleLedgerEntity
 import com.pebbly.app.feature.widget.PebblyGlanceWidget
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +37,7 @@ class AlertReceiver : BroadcastReceiver() {
         val app = context.applicationContext as PebblyApplication
         val container = app.container
         val prefs = container.preferences.preferences.first()
+        val isProMode = prefs.experienceMode == AppExperienceMode.PROFESSIONAL
         val taskId = intent.getLongExtra(EXTRA_TASK_ID, -1L)
         val taskTitle = intent.getStringExtra(EXTRA_TASK_TITLE) ?: "Scheduled task"
 
@@ -49,7 +51,8 @@ class AlertReceiver : BroadcastReceiver() {
                     title = taskTitle,
                     leadMinutes = lead,
                     deliveryMode = prefs.deliveryMode,
-                    isDueNow = false
+                    isDueNow = false,
+                    isProMode = isProMode
                 )
             }
             ACTION_DUE_NOW_ALERT -> {
@@ -60,7 +63,8 @@ class AlertReceiver : BroadcastReceiver() {
                     title = taskTitle,
                     leadMinutes = 0,
                     deliveryMode = prefs.deliveryMode,
-                    isDueNow = true
+                    isDueNow = true,
+                    isProMode = isProMode
                 )
             }
             ACTION_START_BUBBLE -> {
@@ -69,6 +73,7 @@ class AlertReceiver : BroadcastReceiver() {
                     val serviceIntent = Intent(context, CountdownOverlayService::class.java).apply {
                         putExtra(EXTRA_TASK_ID, taskId)
                         putExtra(EXTRA_TASK_TITLE, taskTitle)
+                        putExtra(CountdownOverlayService.EXTRA_IS_PRO, isProMode)
                     }
                     try {
                         ContextCompat.startForegroundService(context, serviceIntent)
@@ -80,7 +85,8 @@ class AlertReceiver : BroadcastReceiver() {
                             title = taskTitle,
                             leadMinutes = 1,
                             deliveryMode = prefs.deliveryMode,
-                            isDueNow = false
+                            isDueNow = false,
+                            isProMode = isProMode
                         )
                     }
                 } else {
@@ -90,7 +96,8 @@ class AlertReceiver : BroadcastReceiver() {
                         title = taskTitle,
                         leadMinutes = 1,
                         deliveryMode = prefs.deliveryMode,
-                        isDueNow = false
+                        isDueNow = false,
+                        isProMode = isProMode
                     )
                 }
             }
@@ -185,7 +192,8 @@ class AlertReceiver : BroadcastReceiver() {
             title: String,
             leadMinutes: Int,
             deliveryMode: String = "SOUND_VIBRATE",
-            isDueNow: Boolean = false
+            isDueNow: Boolean = false,
+            isProMode: Boolean = false
         ) {
             if (!AlertPermissionHelper.hasNotificationPermission(context)) return
 
@@ -216,12 +224,14 @@ class AlertReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val contentTitle = if (isDueNow) "⏰ Time for: $title" else "$title starts in $leadMinutes min"
-            val contentText = if (isDueNow) {
-                "Tap Complete to energise your companion!"
-            } else {
-                "Your companion is cheering you on gently."
+            val contentTitle = if (isDueNow) "⏰ $title" else "$title starts in $leadMinutes min"
+            val contentText = when {
+                isProMode && isDueNow -> "Scheduled block is starting now."
+                isProMode -> "Upcoming task reminder."
+                isDueNow -> "Tap Complete to energise your companion!"
+                else -> "Your companion is cheering you on gently."
             }
+            val completeLabel = if (isProMode) "Mark Done" else "Complete (Feed Pet)"
 
             val builder = NotificationCompat.Builder(context, PebblyApplication.CHANNEL_ALERTS)
                 .setSmallIcon(R.drawable.ic_pebbly_paw)
@@ -231,7 +241,7 @@ class AlertReceiver : BroadcastReceiver() {
                 .setAutoCancel(true)
                 .setCategory(if (isDueNow) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .addAction(0, "Complete (Feed Pet)", completeIntent)
+                .addAction(0, completeLabel, completeIntent)
                 .addAction(0, "Snooze 10m", snoozeIntent)
 
             when (deliveryMode) {

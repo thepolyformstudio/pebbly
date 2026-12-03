@@ -32,6 +32,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.pebbly.app.MainActivity
 import com.pebbly.app.PebblyApplication
+import com.pebbly.app.core.database.AppExperienceMode
 import com.pebbly.app.core.database.PebbleLedgerEntity
 import com.pebbly.app.core.database.PetSpecies
 import kotlinx.coroutines.flow.first
@@ -58,18 +59,29 @@ class PebblyGlanceWidget : GlanceAppWidget() {
             isWeatherRainy = prefs.cachedWeatherIsRainy
         ).take(2).map { it.task }
 
+        val isPro = prefs.experienceMode == AppExperienceMode.PROFESSIONAL
+        val pendingCount = tasks.count { !it.isCompleted }
         val speciesEmoji = (pet?.species ?: PetSpecies.PUPPY).emoji
-        val petMood = if (pet?.adventureEndsAtEpochMillis != null) {
-            "$speciesEmoji ${pet.name} • On Adventure!"
-        } else {
-            "$speciesEmoji ${pet?.name ?: "Barnaby"} • ${pet?.adventureEnergy ?: 0}% Energy"
+        val petMood = when {
+            isPro -> "Agenda • $pendingCount pending"
+            pet?.adventureEndsAtEpochMillis != null -> "$speciesEmoji ${pet.name} • On Adventure!"
+            else -> "$speciesEmoji ${pet?.name ?: "Barnaby"} • ${pet?.adventureEnergy ?: 0}% Energy"
         }
+        val widgetBg = when {
+            isPro && prefs.proDarkTheme -> Color(0xFF12141A)
+            isPro -> Color(0xFFF5F6F8)
+            else -> Color(0xFFFAF6F0)
+        }
+        val primaryText = if (isPro && prefs.proDarkTheme) Color(0xFFECEFF4) else Color(0xFF111827)
+        val mutedText = if (isPro && prefs.proDarkTheme) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+        val cardBg = if (isPro && prefs.proDarkTheme) Color(0xFF1A1D25) else Color(0xFFFFFFFF)
+        val actionColor = if (isPro) Color(0xFF3B82F6) else Color(0xFF6BBF8E)
 
         provideContent {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(ColorProvider(Color(0xFFFAF6F0)))
+                    .background(ColorProvider(widgetBg))
                     .padding(12.dp)
                     .clickable(actionStartActivity<MainActivity>())
             ) {
@@ -80,29 +92,31 @@ class PebblyGlanceWidget : GlanceAppWidget() {
                     Text(
                         text = petMood,
                         style = TextStyle(
-                            color = ColorProvider(Color(0xFF2D2622)),
+                            color = ColorProvider(primaryText),
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         ),
                         modifier = GlanceModifier.defaultWeight()
                     )
-                    Text(
-                        text = "🪨 ${pet?.pebbles ?: 0}",
-                        style = TextStyle(
-                            color = ColorProvider(Color(0xFF7A6F66)),
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.sp
+                    if (!isPro) {
+                        Text(
+                            text = "🪨 ${pet?.pebbles ?: 0}",
+                            style = TextStyle(
+                                color = ColorProvider(mutedText),
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 12.sp
+                            )
                         )
-                    )
+                    }
                 }
 
                 Spacer(modifier = GlanceModifier.height(8.dp))
 
                 if (topTwo.isEmpty()) {
                     Text(
-                        text = "All clear today — tap to add a gentle task",
+                        text = if (isPro) "No pending tasks today." else "All clear today — tap to add a gentle task",
                         style = TextStyle(
-                            color = ColorProvider(Color(0xFF7A6F66)),
+                            color = ColorProvider(mutedText),
                             fontSize = 12.sp
                         )
                     )
@@ -112,7 +126,7 @@ class PebblyGlanceWidget : GlanceAppWidget() {
                             modifier = GlanceModifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
-                                .background(ColorProvider(Color(0xFFFFFFFF)))
+                                .background(ColorProvider(cardBg))
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                                 .clickable(
                                     actionRunCallback<CompleteWidgetTaskAction>(
@@ -124,16 +138,16 @@ class PebblyGlanceWidget : GlanceAppWidget() {
                             Text(
                                 text = "○ ${task.title}",
                                 style = TextStyle(
-                                    color = ColorProvider(Color(0xFF2D2622)),
+                                    color = ColorProvider(primaryText),
                                     fontSize = 12.sp
                                 ),
                                 maxLines = 1,
                                 modifier = GlanceModifier.defaultWeight()
                             )
                             Text(
-                                text = "Feed ✓",
+                                text = if (isPro) "Done ✓" else "Feed ✓",
                                 style = TextStyle(
-                                    color = ColorProvider(Color(0xFF6BBF8E)),
+                                    color = ColorProvider(actionColor),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 )

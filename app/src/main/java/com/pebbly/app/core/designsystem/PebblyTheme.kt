@@ -62,6 +62,36 @@ val TwilightColors = PebblyColors(
     isTwilight = true
 )
 
+val ProDarkColors = PebblyColors(
+    canvas = Color(0xFF12141A),
+    card = Color(0xFF1A1D25),
+    cardAlt = Color(0xFF232733),
+    ink = Color(0xFFECEFF4),
+    mutedText = Color(0xFF9CA3AF),
+    hairlineBorder = Color(0xFF2A2F3A),
+    sageMint = Color(0xFF10B981),       // Success Emerald
+    honeyAmber = Color(0xFF3B82F6),     // Primary Cobalt
+    softLavender = Color(0xFF60A5FA),   // Focus Highlight Blue
+    goldenMarigold = Color(0xFFF59E0B), // P1 Priority Gold
+    skyPeriwinkle = Color(0xFF38BDF8),
+    isTwilight = true
+)
+
+val ProLightColors = PebblyColors(
+    canvas = Color(0xFFF5F6F8),
+    card = Color(0xFFFFFFFF),
+    cardAlt = Color(0xFFEAECEF),
+    ink = Color(0xFF111827),
+    mutedText = Color(0xFF4B5563),
+    hairlineBorder = Color(0xFFDDE2EA),
+    sageMint = Color(0xFF059669),       // Success Green
+    honeyAmber = Color(0xFF2563EB),     // Primary Cobalt
+    softLavender = Color(0xFF1D4ED8),   // Focus Blue
+    goldenMarigold = Color(0xFFD97706), // P1 Priority Amber
+    skyPeriwinkle = Color(0xFF0284C7),
+    isTwilight = false
+)
+
 val LocalPebblyColors = staticCompositionLocalOf { DaylightColors }
 
 private val PebblyShapes = Shapes(
@@ -82,15 +112,23 @@ private val PebblyTypography = Typography(
 @Composable
 fun PebblyTheme(
     twilightMode: Boolean = false,
+    professionalMode: Boolean = false,
+    proDarkMode: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val pebblyColors = if (twilightMode) TwilightColors else DaylightColors
-    val materialScheme = if (twilightMode) {
+    val pebblyColors = when {
+        professionalMode && proDarkMode -> ProDarkColors
+        professionalMode -> ProLightColors
+        twilightMode -> TwilightColors
+        else -> DaylightColors
+    }
+    val useDarkScheme = if (professionalMode) proDarkMode else twilightMode
+    val materialScheme = if (useDarkScheme) {
         darkColorScheme(
             primary = pebblyColors.honeyAmber,
-            onPrimary = Color(0xFF1C1821),
+            onPrimary = if (professionalMode) Color.White else Color(0xFF1C1821),
             secondary = pebblyColors.sageMint,
-            onSecondary = Color(0xFF1C1821),
+            onSecondary = Color(0xFF111827),
             tertiary = pebblyColors.softLavender,
             background = pebblyColors.canvas,
             onBackground = pebblyColors.ink,

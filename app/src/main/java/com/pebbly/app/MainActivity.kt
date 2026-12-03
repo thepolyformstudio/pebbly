@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
@@ -31,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.pebbly.app.core.database.AppExperienceMode
 import com.pebbly.app.core.designsystem.LocalPebblyColors
 import com.pebbly.app.core.designsystem.PebblyTheme
 import com.pebbly.app.domain.routine.UserRoutineProfile
@@ -38,6 +42,10 @@ import com.pebbly.app.feature.home.HomeScreen
 import com.pebbly.app.feature.journal.JournalScreen
 import com.pebbly.app.feature.nest.NestShopScreen
 import com.pebbly.app.feature.onboarding.OnboardingScreen
+import com.pebbly.app.feature.proworkspace.ProAnalyticsScreen
+import com.pebbly.app.feature.proworkspace.ProDiaryScreen
+import com.pebbly.app.feature.proworkspace.ProOnboardingScreen
+import com.pebbly.app.feature.proworkspace.ProTasksScreen
 import com.pebbly.app.feature.routinebuilder.ProfileRoutineBuilderSheet
 import com.pebbly.app.feature.routinebuilder.ProfilesSheet
 import com.pebbly.app.feature.routineimport.RoutineImportSheet
@@ -92,11 +100,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            PebblyTheme(twilightMode = uiState.isTwilightActive) {
+            val isProMode = uiState.preferences.experienceMode == AppExperienceMode.PROFESSIONAL
+
+            PebblyTheme(
+                twilightMode = uiState.isTwilightActive,
+                professionalMode = isProMode,
+                proDarkMode = uiState.preferences.proDarkTheme
+            ) {
                 val colors = LocalPebblyColors.current
 
                 if (!uiState.preferences.onboardingCompleted) {
-                    OnboardingScreen(onFinishOnboarding = viewModel::completeOnboarding)
+                    if (isProMode) {
+                        ProOnboardingScreen(
+                            isDarkTheme = uiState.preferences.proDarkTheme,
+                            onToggleDarkTheme = viewModel::setProDarkTheme,
+                            onSwitchToCompanion = { viewModel.setExperienceMode(AppExperienceMode.COMPANION) },
+                            onFinishProOnboarding = viewModel::completeProOnboarding
+                        )
+                    } else {
+                        OnboardingScreen(
+                            onSwitchToProUi = { viewModel.setExperienceMode(AppExperienceMode.PROFESSIONAL) },
+                            onFinishOnboarding = viewModel::completeOnboarding
+                        )
+                    }
                 } else {
                     BackHandler(enabled = activeTab != PebblyTab.HOME && !showImporter && !showProfilesSheet && !showRoutineBuilder) {
                         activeTab = PebblyTab.HOME
@@ -106,17 +132,36 @@ class MainActivity : ComponentActivity() {
                         bottomBar = {
                             NavigationBar(containerColor = colors.card) {
                                 PebblyTab.entries.forEach { tab ->
-                                    val icon = when (tab) {
-                                        PebblyTab.HOME -> Icons.Rounded.Home
-                                        PebblyTab.JOURNAL -> Icons.Rounded.AutoStories
-                                        PebblyTab.NEST -> Icons.Rounded.Storefront
-                                        PebblyTab.SETTINGS -> Icons.Rounded.Settings
+                                    val label = if (isProMode) {
+                                        when (tab) {
+                                            PebblyTab.HOME -> "Tasks"
+                                            PebblyTab.JOURNAL -> "Analytics"
+                                            PebblyTab.NEST -> "Diary"
+                                            PebblyTab.SETTINGS -> "Settings"
+                                        }
+                                    } else {
+                                        tab.label
+                                    }
+                                    val icon = if (isProMode) {
+                                        when (tab) {
+                                            PebblyTab.HOME -> Icons.Rounded.Checklist
+                                            PebblyTab.JOURNAL -> Icons.Rounded.BarChart
+                                            PebblyTab.NEST -> Icons.Rounded.EditNote
+                                            PebblyTab.SETTINGS -> Icons.Rounded.Settings
+                                        }
+                                    } else {
+                                        when (tab) {
+                                            PebblyTab.HOME -> Icons.Rounded.Home
+                                            PebblyTab.JOURNAL -> Icons.Rounded.AutoStories
+                                            PebblyTab.NEST -> Icons.Rounded.Storefront
+                                            PebblyTab.SETTINGS -> Icons.Rounded.Settings
+                                        }
                                     }
                                     NavigationBarItem(
                                         selected = activeTab == tab,
                                         onClick = { activeTab = tab },
-                                        icon = { Icon(icon, contentDescription = tab.label) },
-                                        label = { Text(tab.label) }
+                                        icon = { Icon(icon, contentDescription = label) },
+                                        label = { Text(label) }
                                     )
                                 }
                             }
@@ -124,36 +169,70 @@ class MainActivity : ComponentActivity() {
                     ) { innerPadding ->
                         Box(modifier = Modifier.padding(innerPadding)) {
                             when (activeTab) {
-                                PebblyTab.HOME -> HomeScreen(
-                                    uiState = uiState,
-                                    onSelectDay = viewModel::selectDay,
-                                    onSelectFilter = viewModel::selectFilter,
-                                    onToggleTask = viewModel::toggleTaskCompletion,
-                                    onAddTask = viewModel::addTask,
-                                    onAddRamblerTasks = viewModel::addRamblerTasks,
-                                    onUpdateTask = viewModel::updateTask,
-                                    onDeleteTask = viewModel::deleteTask,
-                                    onDeferTask = viewModel::deferTaskPenaltyFree,
-                                    onSplitHeavyTask = viewModel::splitHeavyTask,
-                                    onStartFocusSession = viewModel::startFocusSession,
-                                    onTakeFocusBreak = viewModel::takeFocusBreak,
-                                    onStopFocusSession = viewModel::stopFocusSession,
-                                    onOpenImporter = { showImporter = true },
-                                    onOpenRoutineBuilder = { showProfilesSheet = true },
-                                    onGoToNest = { activeTab = PebblyTab.NEST },
-                                    onClearBanner = viewModel::clearBanner
-                                )
-                                PebblyTab.JOURNAL -> JournalScreen(uiState = uiState)
-                                PebblyTab.NEST -> NestShopScreen(
-                                    uiState = uiState,
-                                    onBuyOrEquip = viewModel::buyOrEquipHabitatItem,
-                                    onPerformTrick = viewModel::performPetTrick,
-                                    onFeedSnack = viewModel::feedPetSnack,
-                                    onGoToTasks = { activeTab = PebblyTab.HOME }
-                                )
+                                PebblyTab.HOME -> if (isProMode) {
+                                    ProTasksScreen(
+                                        uiState = uiState,
+                                        onSelectDay = viewModel::selectDay,
+                                        onSelectFilter = viewModel::selectFilter,
+                                        onToggleTask = viewModel::toggleTaskCompletion,
+                                        onAddTask = viewModel::addTask,
+                                        onAddRamblerTasks = viewModel::addRamblerTasks,
+                                        onUpdateTask = viewModel::updateTask,
+                                        onDeleteTask = viewModel::deleteTask,
+                                        onDeferTask = viewModel::deferTaskPenaltyFree,
+                                        onStartFocusSession = viewModel::startFocusSession,
+                                        onTakeFocusBreak = viewModel::takeFocusBreak,
+                                        onStopFocusSession = viewModel::stopFocusSession,
+                                        onOpenImporter = { showImporter = true },
+                                        onOpenRoutineBuilder = { showProfilesSheet = true },
+                                        onClearBanner = viewModel::clearBanner
+                                    )
+                                } else {
+                                    HomeScreen(
+                                        uiState = uiState,
+                                        onSelectDay = viewModel::selectDay,
+                                        onSelectFilter = viewModel::selectFilter,
+                                        onToggleTask = viewModel::toggleTaskCompletion,
+                                        onAddTask = viewModel::addTask,
+                                        onAddRamblerTasks = viewModel::addRamblerTasks,
+                                        onUpdateTask = viewModel::updateTask,
+                                        onDeleteTask = viewModel::deleteTask,
+                                        onDeferTask = viewModel::deferTaskPenaltyFree,
+                                        onSplitHeavyTask = viewModel::splitHeavyTask,
+                                        onStartFocusSession = viewModel::startFocusSession,
+                                        onTakeFocusBreak = viewModel::takeFocusBreak,
+                                        onStopFocusSession = viewModel::stopFocusSession,
+                                        onOpenImporter = { showImporter = true },
+                                        onOpenRoutineBuilder = { showProfilesSheet = true },
+                                        onGoToNest = { activeTab = PebblyTab.NEST },
+                                        onClearBanner = viewModel::clearBanner
+                                    )
+                                }
+                                PebblyTab.JOURNAL -> if (isProMode) {
+                                    ProAnalyticsScreen(uiState = uiState)
+                                } else {
+                                    JournalScreen(uiState = uiState)
+                                }
+                                PebblyTab.NEST -> if (isProMode) {
+                                    ProDiaryScreen(
+                                        uiState = uiState,
+                                        onSaveEntry = viewModel::saveDiaryEntry,
+                                        onDeleteEntry = viewModel::deleteDiaryEntry
+                                    )
+                                } else {
+                                    NestShopScreen(
+                                        uiState = uiState,
+                                        onBuyOrEquip = viewModel::buyOrEquipHabitatItem,
+                                        onPerformTrick = viewModel::performPetTrick,
+                                        onFeedSnack = viewModel::feedPetSnack,
+                                        onGoToTasks = { activeTab = PebblyTab.HOME }
+                                    )
+                                }
                                 PebblyTab.SETTINGS -> SettingsScreen(
                                     uiState = uiState,
                                     billingStatus = billingStatus,
+                                    onSetExperienceMode = viewModel::setExperienceMode,
+                                    onSetProDarkTheme = viewModel::setProDarkTheme,
                                     onSwitchCompanion = viewModel::switchCompanion,
                                     onOpenProfiles = { showProfilesSheet = true },
                                     onClearRoutine = viewModel::clearAllRoutines,

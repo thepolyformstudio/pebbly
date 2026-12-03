@@ -48,6 +48,7 @@ import com.pebbly.app.feature.home.PetCompanionCanvas
 
 @Composable
 fun OnboardingScreen(
+    onSwitchToProUi: () -> Unit = {},
     onFinishOnboarding: (PetSpecies, String, String) -> Unit
 ) {
     val colors = LocalPebblyColors.current
@@ -86,11 +87,20 @@ fun OnboardingScreen(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "Welcome to Pebbly",
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.ink
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Welcome to Pebbly",
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.ink
+            )
+            OutlinedButton(onClick = onSwitchToProUi) {
+                Text("Strict Pro UI ->", fontSize = 11.sp)
+            }
+        }
         Text(
             text = "A guilt-free daily companion. Progress pauses, never punishes—missed days simply let your pet nap peacefully.",
             style = MaterialTheme.typography.bodyMedium,

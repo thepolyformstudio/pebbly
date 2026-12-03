@@ -141,3 +141,24 @@ interface PebbleLedgerDao {
     @Insert
     suspend fun insert(entry: PebbleLedgerEntity)
 }
+
+@Dao
+interface DiaryDao {
+    @Query("SELECT * FROM diary_entries ORDER BY entryDateEpochDay DESC, updatedAtEpochMillis DESC")
+    fun observeAllEntries(): Flow<List<DiaryEntryEntity>>
+
+    @Query("SELECT * FROM diary_entries")
+    suspend fun getAllOnce(): List<DiaryEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: DiaryEntryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entries: List<DiaryEntryEntity>)
+
+    @Query("DELETE FROM diary_entries WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM diary_entries")
+    suspend fun deleteAll()
+}

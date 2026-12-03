@@ -12,6 +12,8 @@ import androidx.lifecycle.viewModelScope
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.pebbly.app.core.database.AppExperienceMode
+import com.pebbly.app.core.database.DiaryEntryEntity
 import com.pebbly.app.core.database.EffortTier
 import com.pebbly.app.core.database.EnergyLevel
 import com.pebbly.app.core.database.HabitatItemEntity
@@ -113,7 +115,8 @@ data class HomeUiState(
     val todayChapter: DailyStoryChapter? = null,
     val weeklyStoryline: List<DailyStoryChapter> = emptyList(),
     val availableTricks: List<PetTrick> = emptyList(),
-    val trickFeedback: PetTrickFeedback? = null
+    val trickFeedback: PetTrickFeedback? = null,
+    val diaryEntries: List<DiaryEntryEntity> = emptyList()
 ) {
     val isTwilightActive: Boolean
         get() {
@@ -165,7 +168,8 @@ class PebblyViewModel(
         parsedImportFlow,
         importLoadingFlow,
         builderDraftFlow,
-        trickFeedbackFlow
+        trickFeedbackFlow,
+        container.database.diaryDao().observeAllEntries()
     ) { values ->
         val pet = (values[0] as? PetStateEntity) ?: PetStateEntity()
         val prefs = values[1] as PebblyPreferences
@@ -191,6 +195,8 @@ class PebblyViewModel(
         val importLoading = values[13] as Boolean
         val draft = values[14] as RoutineBuilderDraft?
         val trickState = values[15] as PetTrickFeedback
+        @Suppress("UNCHECKED_CAST")
+        val diaryEntries = values[16] as List<DiaryEntryEntity>
 
         val decodedProfiles = decodeProfiles(prefs)
         val activeId = prefs.activeProfileId ?: decodedProfiles.firstOrNull()?.id
@@ -253,7 +259,8 @@ class PebblyViewModel(
             todayChapter = todayStory,
             weeklyStoryline = weekStory,
             availableTricks = container.petTrickEngine.tricksFor(pet.species),
-            trickFeedback = trickState.takeIf { it.message.isNotBlank() }
+            trickFeedback = trickState.takeIf { it.message.isNotBlank() },
+            diaryEntries = diaryEntries
         )
     }.stateIn(
         scope = viewModelScope,
@@ -353,6 +360,63 @@ class PebblyViewModel(
             )
             container.preferences.setOnboardingCompleted(true)
             PebblyGlanceWidget.refreshAll(appContext)
+        }
+    }
+
+    fun completeProOnboarding(firstTaskTitle: String) {
+        viewModelScope.launch {
+            val today = LocalDate.now().toEpochDay()
+            container.preferences.setExperienceMode(AppExperienceMode.PROFESSIONAL)
+            if (firstTaskTitle.isNotBlank()) {
+                container.database.taskDao().insert(
+                    TaskEntity(
+                        title = firstTaskTitle.trim(),
+                        effortTier = EffortTier.STANDARD,
+                        category = TaskCategory.WORK_STUDY,
+                        requiredEnergy = EnergyLevel.MEDIUM,
+                        timeSlot = inferCurrentSlot(),
+                        scheduledDateEpochDay = today
+                    )
+                )
+            }
+            container.preferences.setOnboardingCompleted(true)
+            PebblyGlanceWidget.refreshAll(appContext)
+        }
+    }
+
+    fun setExperienceMode(mode: AppExperienceMode) {
+        viewModelScope.launch {
+            container.preferences.setExperienceMode(mode)
+            PebblyGlanceWidget.refreshAll(appContext)
+        }
+    }
+
+    fun setProDarkTheme(dark: Boolean) {
+        viewModelScope.launch {
+            container.preferences.setProDarkTheme(dark)
+        }
+    }
+
+    fun saveDiaryEntry(entryDateEpochDay: Long, tag: String, content: String, existingId: Long = 0L) {
+        val clean = content.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            container.database.diaryDao().upsert(
+                DiaryEntryEntity(
+                    id = existingId,
+                    entryDateEpochDay = entryDateEpochDay,
+                    tag = tag.trim().ifBlank { "Deep Work" },
+                    content = clean,
+                    updatedAtEpochMillis = System.currentTimeMillis()
+                )
+            )
+            bannerFlow.value = "Diary entry saved."
+        }
+    }
+
+    fun deleteDiaryEntry(entryId: Long) {
+        viewModelScope.launch {
+            container.database.diaryDao().deleteById(entryId)
         }
     }
 
@@ -717,11 +781,15 @@ class PebblyViewModel(
                 nowEpochMillis = now,
                 todayEpochDay = LocalDate.now().toEpochDay()
             )
+            val prefsNow = container.preferences.preferences.first()
+            val isProMode = prefsNow.experienceMode == AppExperienceMode.PROFESSIONAL
             var finalPet = transition.updatedPetState
-            if (transition.triggeredAdventure) {
+            if (!isProMode && transition.triggeredAdventure) {
                 finalPet = container.adventureManager.startAdventure(finalPet, now)
                 container.alarmScheduler.scheduleAdventureReturn()
                 bannerFlow.value = "100% Energy! ${finalPet.name} headed out on a 2-hour adventure!"
+            } else if (isProMode && transition.updatedTask.isCompleted) {
+                bannerFlow.value = "Completed: ${task.title}"
             } else if (transition.reward.cappedByDailyLimit) {
                 bannerFlow.value = "Daily tier cap reached—task checked off with zero pressure!"
             } else if (transition.updatedTask.isCompleted) {
@@ -745,7 +813,6 @@ class PebblyViewModel(
                     )
                 )
             }
-            val prefsNow = container.preferences.preferences.first()
             if (transition.updatedTask.isCompleted) {
                 container.alarmScheduler.cancelTaskAlerts(task.id)
                 if (prefsNow.activeFocusTaskId == task.id) {

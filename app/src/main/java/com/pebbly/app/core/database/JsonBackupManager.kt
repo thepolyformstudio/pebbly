@@ -16,7 +16,8 @@ data class PebblyBackupPayload(
     val postcards: List<PostcardEntity>,
     val userProfile: UserRoutineProfile? = null,
     val userProfiles: List<UserRoutineProfile> = emptyList(),
-    val activeProfileId: String? = null
+    val activeProfileId: String? = null,
+    val diaryEntries: List<DiaryEntryEntity> = emptyList()
 )
 
 class JsonBackupManager(
@@ -41,7 +42,8 @@ class JsonBackupManager(
             postcards = db.postcardDao().getAllOnce(),
             userProfile = userProfile,
             userProfiles = userProfiles,
-            activeProfileId = activeProfileId
+            activeProfileId = activeProfileId,
+            diaryEntries = db.diaryDao().getAllOnce()
         )
         return json.encodeToString(payload)
     }
@@ -51,12 +53,14 @@ class JsonBackupManager(
         db.taskDao().deleteAll()
         db.routineDao().deleteAll()
         db.postcardDao().deleteAll()
+        db.diaryDao().deleteAll()
 
         payload.petState?.let { db.petStateDao().upsert(it) }
         if (payload.tasks.isNotEmpty()) db.taskDao().insertAll(payload.tasks)
         if (payload.routines.isNotEmpty()) db.routineDao().insertAll(payload.routines)
         if (payload.habitatItems.isNotEmpty()) db.habitatItemDao().insertAll(payload.habitatItems)
         if (payload.postcards.isNotEmpty()) db.postcardDao().insertAll(payload.postcards)
+        if (payload.diaryEntries.isNotEmpty()) db.diaryDao().insertAll(payload.diaryEntries)
         if (payload.userProfiles.isNotEmpty()) {
             preferences.saveUserProfiles(
                 json.encodeToString(payload.userProfiles.take(3)),

@@ -44,7 +44,9 @@ data class PebblyPreferences(
     val activeFocusTaskTitle: String? = null,
     val activeFocusEndsAtMillis: Long? = null,
     val focusBreakUntilMillis: Long? = null,
-    val updateRepoSlug: String = ""
+    val updateRepoSlug: String = "",
+    val experienceMode: AppExperienceMode = AppExperienceMode.COMPANION,
+    val proDarkTheme: Boolean = true
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -80,6 +82,8 @@ class PreferencesRepository(private val context: Context) {
         val ACTIVE_FOCUS_ENDS_AT = longPreferencesKey("active_focus_ends_at")
         val FOCUS_BREAK_UNTIL = longPreferencesKey("focus_break_until")
         val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
+        val EXPERIENCE_MODE = stringPreferencesKey("experience_mode")
+        val PRO_DARK_THEME = booleanPreferencesKey("pro_dark_theme")
     }
 
     val preferences: Flow<PebblyPreferences> = context.dataStore.data.map { prefs ->
@@ -114,7 +118,11 @@ class PreferencesRepository(private val context: Context) {
             activeFocusTaskTitle = prefs[Keys.ACTIVE_FOCUS_TITLE],
             activeFocusEndsAtMillis = prefs[Keys.ACTIVE_FOCUS_ENDS_AT],
             focusBreakUntilMillis = prefs[Keys.FOCUS_BREAK_UNTIL],
-            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG] ?: ""
+            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG] ?: "",
+            experienceMode = runCatching {
+                AppExperienceMode.valueOf(prefs[Keys.EXPERIENCE_MODE] ?: AppExperienceMode.COMPANION.name)
+            }.getOrDefault(AppExperienceMode.COMPANION),
+            proDarkTheme = prefs[Keys.PRO_DARK_THEME] ?: true
         )
     }
 
@@ -229,5 +237,13 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setUpdateRepoSlug(repoSlug: String) {
         context.dataStore.edit { it[Keys.UPDATE_REPO_SLUG] = repoSlug.trim() }
+    }
+
+    suspend fun setExperienceMode(mode: AppExperienceMode) {
+        context.dataStore.edit { it[Keys.EXPERIENCE_MODE] = mode.name }
+    }
+
+    suspend fun setProDarkTheme(dark: Boolean) {
+        context.dataStore.edit { it[Keys.PRO_DARK_THEME] = dark }
     }
 }

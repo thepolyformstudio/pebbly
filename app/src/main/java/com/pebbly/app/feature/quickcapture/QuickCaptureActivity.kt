@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,8 +31,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.pebbly.app.MainActivity
 import com.pebbly.app.PebblyApplication
+import com.pebbly.app.core.database.AppExperienceMode
 import com.pebbly.app.core.database.EffortTier
 import com.pebbly.app.core.database.EnergyLevel
+import com.pebbly.app.core.database.PebblyPreferences
 import com.pebbly.app.core.database.TaskEntity
 import com.pebbly.app.core.designsystem.LocalPebblyColors
 import com.pebbly.app.core.designsystem.PebblyTheme
@@ -60,7 +63,9 @@ class QuickCaptureActivity : ComponentActivity() {
         val container = (application as PebblyApplication).container
 
         setContent {
-            PebblyTheme {
+            val prefs by container.preferences.preferences.collectAsState(initial = PebblyPreferences())
+            val isProMode = prefs.experienceMode == AppExperienceMode.PROFESSIONAL
+            PebblyTheme(professionalMode = isProMode, proDarkMode = prefs.proDarkTheme) {
                 val colors = LocalPebblyColors.current
                 val scope = rememberCoroutineScope()
                 var title by remember { mutableStateOf(sharedText) }
@@ -100,10 +105,18 @@ class QuickCaptureActivity : ComponentActivity() {
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             EffortTier.entries.forEach { option ->
-                                val label = when (option) {
-                                    EffortTier.QUICK_WIN -> "🍓 Quick"
-                                    EffortTier.STANDARD -> "🍲 Standard"
-                                    EffortTier.BOSS -> "✨ Boss"
+                                val label = if (isProMode) {
+                                    when (option) {
+                                        EffortTier.QUICK_WIN -> "P3 Quick"
+                                        EffortTier.STANDARD -> "P2 Standard"
+                                        EffortTier.BOSS -> "P1 Focus"
+                                    }
+                                } else {
+                                    when (option) {
+                                        EffortTier.QUICK_WIN -> "🍓 Quick"
+                                        EffortTier.STANDARD -> "🍲 Standard"
+                                        EffortTier.BOSS -> "✨ Boss"
+                                    }
                                 }
                                 FilterChip(
                                     selected = tier == option,
